@@ -15,7 +15,7 @@ Note: The mpi-rockstar code works only with OpenMPI and not MPICH.
 ```
 This will produce the executable named `mpi-rockstar` in the mpi-rockstar directory. 
 
-Note: Running mpi-rockstar with mpich has issues. So use openmpi to compile and run.
+**Note: Running mpi-rockstar with mpich has issues. So use openmpi to compile and run.**
 
 4. To run mpi-rockstar fo Nyx snaphosts, 
 `cd rockstar_examples/Parallel/NyxTesting`
