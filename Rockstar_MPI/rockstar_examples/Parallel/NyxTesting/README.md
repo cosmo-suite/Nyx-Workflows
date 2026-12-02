@@ -37,7 +37,7 @@ With the above string for the `FILENAME`, the gadget filenames has to be of the 
 mpirun -np <num_ranks> mpi-rockstar -c <.cfg-file>
 ```
 
-Note: Make sure to use openmpi to run. On linux clusters, it is usually done with a `module swap` command. For eg. `module swap cray-mpich openmpi`.
+Note: Running mpi-rockstar with mpich has issues. Make sure to use openmpi to run. On linux clusters, it is usually done with a `module swap` command. For eg. `module swap cray-mpich openmpi`.
 
 This will write the halo.bin files and halo.ascii files into the `OUTBASE` directory. There will be as many `.bin` and `.ascii` files as the number of MPI ranks for each snapshot. The `.ascii` files contain a summary of the halos, and `.bin` contains the particles that form each of the halos. An example of the `.cfg` file is given in `rockstar_allsnapshots.cfg`. For a $$1024^3$$ particle snapshot, it takes about 5-10 minutes to compute the halos for that snapshot on 256 MPI ranks.
 
