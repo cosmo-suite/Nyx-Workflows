@@ -78,7 +78,7 @@ perl </path/to/mpi-rockstar>/scripts/gen_merger_cfg.pl <path-to-rockstar.cfg>
 ```
 The same configuration script (`.cfg`) should be used in the above command as in Step 5 above. This will create a directory named `outputs` in the `OUTBASE` directory, which will contain the `merger_tree.cfg` and `scales.txt` files. 
 
-3. **Note: This step is very important. If not done, it will result in errors like 
+3. **Note: This step is very important. If not done, it will result in an error as below** 
 ```
 Error: too few halos at scale factor 0.XYZ to calculate consistency metric.
 Please remove this and all earlier timesteps from the scale file and rerun.
