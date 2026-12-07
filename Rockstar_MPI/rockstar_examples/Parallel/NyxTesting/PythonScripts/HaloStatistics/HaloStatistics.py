@@ -577,7 +577,8 @@ def redshift_string(redshift):
 def plot_hmf(
     hmf_data,
     bins,
-    redshift_for_sheth_tormen
+    redshift_for_sheth_tormen,
+    output_filename
 ):
 
     plt.figure(
@@ -674,8 +675,6 @@ def plot_hmf(
     # One output image
     # ---------------------------------------------------------
 
-    output_filename = "halo_mass_functions.png"
-
     plt.savefig(
         output_filename,
         dpi=200
@@ -719,6 +718,13 @@ def main():
         type=float,
         required=True,
         help="Redshift at which to evaluate the Sheth-Tormen HMF"
+    )
+
+    parser.add_argument(
+        "--output-filename",
+        type=str,
+        default="halo_mass_functions.png",
+        help="Output plot filename (default: halo_mass_functions.png)"
     )
 
     # ---------------------------------------------------------
@@ -807,7 +813,8 @@ def main():
     plot_hmf(
         hmf_data,
         bins,
-        args.redshift_for_sheth_tormen
+        args.redshift_for_sheth_tormen,
+        args.output_filename
     )
 
 
