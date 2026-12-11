@@ -2,15 +2,51 @@
 
 import numpy as np
 import matplotlib.pyplot as plt
+import argparse
 import glob
+import os
 import re
+import sys
+
+
+# ------------------------------------------------------------
+# Command-line options
+# ------------------------------------------------------------
+
+parser = argparse.ArgumentParser(
+    description="Plot the mean halo merger rate from merger_rate_z_eq_*.dat files"
+)
+
+parser.add_argument(
+    "--merger-tree-dir",
+    required=True,
+    help="directory containing the merger_rate_z_eq_<redshift>.dat files"
+)
+
+parser.add_argument(
+    "--img-filename",
+    required=True,
+    help="output image file name (e.g. merger_rate.png)"
+)
+
+args = parser.parse_args()
+
+if not os.path.isdir(args.merger_tree_dir):
+    sys.exit(f"Error: directory does not exist: {args.merger_tree_dir}")
 
 
 # ------------------------------------------------------------
 # Find merger-rate files
 # ------------------------------------------------------------
 
-files = glob.glob("merger_rate_z*.dat")
+files = glob.glob(
+    os.path.join(args.merger_tree_dir, "merger_rate_z_eq_*.dat")
+)
+
+if not files:
+    sys.exit(
+        f"Error: no merger_rate_z_eq_*.dat files found in {args.merger_tree_dir}"
+    )
 
 
 # ------------------------------------------------------------
@@ -18,7 +54,10 @@ files = glob.glob("merger_rate_z*.dat")
 # ------------------------------------------------------------
 
 def get_redshift(filename):
-    match = re.search(r"merger_rate_z([0-9.]+)\.dat", filename)
+    match = re.search(
+        r"merger_rate_z_eq_([0-9.]+)\.dat",
+        os.path.basename(filename)
+    )
 
     if match:
         return float(match.group(1))
@@ -145,9 +184,11 @@ plt.legend(
 plt.xlim([1e-4, 1.0])
 
 plt.savefig(
-    "mean_merger_rate_fakhouri_style.png",
+    args.img_filename,
     dpi=300
 )
+
+print(f"Wrote {args.img_filename}")
 
 plt.show()
 

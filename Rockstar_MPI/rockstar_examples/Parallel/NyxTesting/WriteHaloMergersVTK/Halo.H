@@ -58,5 +58,5 @@ void print_merger_events(
 
 void compute_population_merger_rate();
 
-void compute_mean_merger_rate();
+void compute_mean_merger_rate(const char *out_dir);
 #endif

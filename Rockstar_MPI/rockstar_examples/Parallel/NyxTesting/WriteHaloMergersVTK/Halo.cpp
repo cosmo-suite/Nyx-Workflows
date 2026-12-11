@@ -852,7 +852,7 @@ void collect_all_progenitors(struct halo *curr, struct halo *main_prog, std::vec
     collect_all_progenitors(curr->next_coprog, main_prog, secondaries);
 }
 
-void compute_mean_merger_rate()
+void compute_mean_merger_rate(const char *out_dir)
 {
     /*
      * --------------------------------------------------------
@@ -1049,8 +1049,8 @@ void compute_mean_merger_rate()
          * Output File Handling
          * ----------------------------------------------------
          */
-        char filename[256];
-        snprintf(filename, sizeof(filename), "merger_rate_z%.2f.dat", z_desc);
+        char filename[4096];
+        snprintf(filename, sizeof(filename), "%s/merger_rate_z_eq_%.2f.dat", out_dir, z_desc);
 
         FILE *fp = fopen(filename, "w");
         if (!fp)
