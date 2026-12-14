@@ -199,37 +199,179 @@ def compute_hmf(masses, volume, bins):
 
 
 # =============================================================
-# Growth factor
+# Cosmology used for the Sheth-Tormen curve
+#
+# Must match the simulation (CosmicIC inputs):
+# flat LCDM, Omega_m = Omega_b + Omega_cdm.
 # =============================================================
+
+HUBBLE_h = 0.675
+OMEGA_B = 0.0487
+OMEGA_CDM = 0.2613
+OMEGA_M = OMEGA_B + OMEGA_CDM
+N_S = 0.96
+SIGMA_8 = 0.83      # Sigma_8 in the CosmicIC .par file
+T_CMB = 2.7255      # K
+
+DELTA_C = 1.686     # spherical-collapse threshold
+
+# Critical density today: (Msun/h) / (Mpc/h)^3
+RHO_CRIT = 2.775e11
+
+# np.trapz was renamed np.trapezoid in NumPy 2
+_trapz = getattr(np, "trapezoid", None) or np.trapz
+
+
+# =============================================================
+# Linear growth factor, normalised to D(z=0) = 1
+#
+# Flat LCDM (matter + Lambda):
+#   D(a) ~ E(a) * int_0^a da' / (a' E(a'))^3
+# =============================================================
+
+def _growth_unnormalised(z):
+
+    a_max = 1.0 / (1.0 + z)
+
+    a = np.linspace(1.0e-6, a_max, 20000)
+
+    E = np.sqrt(OMEGA_M / a**3 + 1.0 - OMEGA_M)
+
+    return E[-1] * _trapz(1.0 / (a * E) ** 3, a)
+
 
 def growth_factor(z):
 
-    return 1.0 / (1.0 + z)
+    return _growth_unnormalised(z) / _growth_unnormalised(0.0)
 
 
 # =============================================================
-# Toy sigma(M)
+# Eisenstein & Hu (1998) no-wiggle transfer function
+#
+# k in h/Mpc
 # =============================================================
 
-def sigma_M(
-    mass,
-    z,
-    sigma8=0.8,
-    M8=1.0e14,
-    alpha=0.3
-):
+def transfer_function_EH(k):
 
-    D = growth_factor(z)
+    om = OMEGA_M * HUBBLE_h**2
+    ob = OMEGA_B * HUBBLE_h**2
+    fb = OMEGA_B / OMEGA_M
 
-    return (
-        sigma8
-        * D
-        * (mass / M8) ** (-alpha)
+    theta = T_CMB / 2.7
+
+    # Sound horizon [Mpc]
+    s = (
+        44.5 * np.log(9.83 / om)
+        / np.sqrt(1.0 + 10.0 * ob**0.75)
     )
+
+    alpha = (
+        1.0
+        - 0.328 * np.log(431.0 * om) * fb
+        + 0.38 * np.log(22.3 * om) * fb**2
+    )
+
+    k_mpc = k * HUBBLE_h    # 1/Mpc
+
+    gamma_eff = OMEGA_M * HUBBLE_h * (
+        alpha
+        + (1.0 - alpha) / (1.0 + (0.43 * k_mpc * s) ** 4)
+    )
+
+    q = k * theta**2 / gamma_eff
+
+    L0 = np.log(2.0 * np.e + 1.8 * q)
+    C0 = 14.2 + 731.0 / (1.0 + 62.5 * q)
+
+    return L0 / (L0 + C0 * q**2)
+
+
+# =============================================================
+# Top-hat window W(x) and dW/dx, x = k R
+# =============================================================
+
+def _tophat(x):
+
+    small = x < 1.0e-2
+    xs = np.where(small, 1.0, x)
+
+    W = np.where(
+        small,
+        1.0 - x**2 / 10.0,
+        3.0 * (np.sin(xs) - xs * np.cos(xs)) / xs**3
+    )
+
+    dW = np.where(
+        small,
+        -x / 5.0,
+        3.0 * (
+            (xs**2 - 3.0) * np.sin(xs)
+            + 3.0 * xs * np.cos(xs)
+        ) / xs**4
+    )
+
+    return W, dW
+
+
+# =============================================================
+# sigma(M) and dln(sigma)/dln(M) from the linear P(k)
+#
+# sigma^2(R) = int dlnk  k^3 P(k) / (2 pi^2)  W^2(kR)
+# R = (3 M / (4 pi rho_m))^(1/3)
+#
+# mass in Msun/h. Normalised so that sigma(8 Mpc/h, z=0)
+# equals SIGMA_8, then scaled by the growth factor.
+# =============================================================
+
+def sigma_M(mass, z):
+
+    mass = np.atleast_1d(np.asarray(mass, dtype=np.float64))
+
+    rho_m = OMEGA_M * RHO_CRIT
+
+    lnk = np.linspace(np.log(1.0e-5), np.log(1.0e4), 20000)
+    k = np.exp(lnk)
+
+    # Dimensionless power (unnormalised)
+    delta2 = k ** (3.0 + N_S) * transfer_function_EH(k) ** 2
+
+    W8, _ = _tophat(k * 8.0)
+    norm = SIGMA_8**2 / _trapz(delta2 * W8**2, lnk)
+
+    delta2 = delta2 * norm
+
+    sigma = np.empty_like(mass)
+    dlns_dlnm = np.empty_like(mass)
+
+    R = (3.0 * mass / (4.0 * np.pi * rho_m)) ** (1.0 / 3.0)
+
+    for i, r in enumerate(R):
+
+        x = k * r
+        W, dW = _tophat(x)
+
+        sig2 = _trapz(delta2 * W**2, lnk)
+
+        # dsigma^2/dlnR = int dlnk Delta^2 2 W W' x
+        dsig2_dlnR = _trapz(delta2 * 2.0 * W * dW * x, lnk)
+
+        sigma[i] = np.sqrt(sig2)
+
+        # dlnsigma/dlnM = (1/3) dlnsigma/dlnR
+        dlns_dlnm[i] = dsig2_dlnR / (6.0 * sig2)
+
+    return sigma * growth_factor(z), dlns_dlnm
 
 
 # =============================================================
 # Sheth-Tormen halo mass function
+#
+# f(nu) = A sqrt(2a/pi) nu exp(-a nu^2 / 2) [1 + (a nu^2)^-p]
+# nu = delta_c / sigma(M, z)
+#
+# dn/dlnM = f(nu) (rho_m / M) |dln(sigma)/dln(M)|
+#
+# Returns dn/dlog10(M) in (Mpc/h)^-3, mass in Msun/h.
 # =============================================================
 
 def sheth_tormen_hmf(mass, z):
@@ -238,40 +380,33 @@ def sheth_tormen_hmf(mass, z):
     a = 0.707
     p = 0.3
 
-    sig = sigma_M(
-        mass,
-        z
-    )
+    sig, dlns_dlnm = sigma_M(mass, z)
 
-    dlns_dlnm = -0.3
-
-    nu = np.sqrt(a) / sig
+    nu = DELTA_C / sig
 
     f_nu = (
         A
-        * np.sqrt(2.0 / np.pi)
+        * np.sqrt(2.0 * a / np.pi)
         * nu
-        * np.exp(-0.5 * nu**2)
+        * np.exp(-0.5 * a * nu**2)
         * (
             1.0
-            + nu ** (-2.0 * p)
+            + (a * nu**2) ** (-p)
         )
     )
-
-    # Cosmology
-    Omega_m = 0.31
 
     # rho_m:
     #
     # (Msun/h) / (Mpc/h)^3
     #
+    # (comoving, so independent of redshift)
 
-    rho_m = Omega_m * 2.775e11
+    rho_m = OMEGA_M * RHO_CRIT
 
     dn_dlnM = (
         rho_m / mass
         * f_nu
-        * abs(dlns_dlnm)
+        * np.abs(dlns_dlnm)
     )
 
     # Convert dn/dlnM to dn/dlog10(M)
@@ -581,9 +716,21 @@ def plot_hmf(
     output_filename
 ):
 
-    plt.figure(
-        figsize=(9, 7)
-    )
+    # Ratio panel (each catalogue / first catalogue) is drawn
+    # only when there are at least two catalogues
+    with_ratio = len(hmf_data) > 1
+
+    if with_ratio:
+        fig, (ax, ax_ratio) = plt.subplots(
+            2, 1,
+            sharex=True,
+            figsize=(9, 9.5),
+            gridspec_kw={"height_ratios": [3, 1], "hspace": 0.05}
+        )
+    else:
+        fig, ax = plt.subplots(figsize=(9, 7))
+
+    plt.sca(ax)
 
     # ---------------------------------------------------------
     # Evaluate Sheth-Tormen over common mass range
@@ -611,7 +758,8 @@ def plot_hmf(
         redshift,
         legend,
         logM,
-        hmf
+        hmf,
+        counts
     ) in hmf_data:
 
         plt.loglog(
@@ -639,10 +787,11 @@ def plot_hmf(
     # Formatting
     # ---------------------------------------------------------
 
-    plt.xlabel(
-        r"Halo mass [$M_\odot/h$]",
-        fontsize=20
-    )
+    if not with_ratio:
+        plt.xlabel(
+            r"Halo mass [$M_\odot/h$]",
+            fontsize=20
+        )
 
     plt.ylabel(
         r"$dn/d\log_{10}M$ "
@@ -668,6 +817,83 @@ def plot_hmf(
     )
 
     plt.legend(fontsize=20)
+
+    # ---------------------------------------------------------
+    # Ratio panel: each catalogue divided by the first one,
+    # with Poisson errors from the halo counts in each bin
+    # ---------------------------------------------------------
+
+    if with_ratio:
+
+        ref_legend = hmf_data[0][3]
+        ref_logM = hmf_data[0][4]
+        ref_hmf = hmf_data[0][5]
+        ref_counts = hmf_data[0][6]
+
+        for i, (
+            number,
+            snapshot_id,
+            redshift,
+            legend,
+            logM,
+            hmf,
+            counts
+        ) in enumerate(hmf_data[1:], start=1):
+
+            # Mass bins populated in both catalogues
+            common, i_ref, i_cur = np.intersect1d(
+                np.round(ref_logM, 6),
+                np.round(logM, 6),
+                return_indices=True
+            )
+
+            ratio = hmf[i_cur] / ref_hmf[i_ref]
+
+            ratio_err = ratio * np.sqrt(
+                1.0 / counts[i_cur] + 1.0 / ref_counts[i_ref]
+            )
+
+            ax_ratio.errorbar(
+                10.0 ** common,
+                ratio,
+                yerr=ratio_err,
+                marker="o",
+                markersize=4,
+                linewidth=1.5,
+                capsize=2,
+                color=f"C{i}",
+                label=f"{legend} / {ref_legend}"
+            )
+
+        ax_ratio.axhline(
+            1.0,
+            color="k",
+            linestyle=":",
+            linewidth=1
+        )
+
+        ax_ratio.set_xscale("log")
+
+        ax_ratio.set_ylim(0.4, 1.6)
+
+        ax_ratio.set_xlabel(
+            r"Halo mass [$M_\odot/h$]",
+            fontsize=20
+        )
+
+        ax_ratio.set_ylabel(
+            "Ratio",
+            fontsize=20
+        )
+
+        ax_ratio.grid(
+            True,
+            which="both",
+            linestyle="--",
+            alpha=0.5
+        )
+
+        ax_ratio.legend(fontsize=11)
 
     plt.tight_layout()
 
@@ -802,7 +1028,8 @@ def main():
                 redshift,
                 legend,
                 logM,
-                hmf
+                hmf,
+                counts
             )
         )
 

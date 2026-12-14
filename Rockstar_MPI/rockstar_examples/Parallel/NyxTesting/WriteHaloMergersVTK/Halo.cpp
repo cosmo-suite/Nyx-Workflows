@@ -890,7 +890,7 @@ void compute_mean_merger_rate(const char *out_dir)
      * Fine logarithmic grid (50 bins) spanning [10^-4, 1.0]
      * --------------------------------------------------------
      */
-    const int n_xi_bins = 50;
+    const int n_xi_bins = 20;   // 0.2 dex per bin
     double xi_bins[n_xi_bins + 1];
 
     double log_xi_min = log10(1.0e-4);
@@ -1063,11 +1063,18 @@ void compute_mean_merger_rate(const char *out_dir)
         fprintf(fp, "# z_desc = %.8f\n", z_desc);
         fprintf(fp, "# z_prog = %.8f\n", z_prog);
         fprintf(fp, "# dz = %.8f\n", dz);
-        fprintf(fp, "# xi    dNm/dxi/dz\n");
+        fprintf(fp, "# Pooled over resolved descendant mass bins:\n");
+        fprintf(fp, "#   rate = sum(N_mergers) / (sum(N_halos) * dz * dxi)\n");
+        fprintf(fp, "# xi    dNm/dxi/dz    poisson_err    N_mergers    N_halos\n");
 
         /*
          * ----------------------------------------------------
-         * Calculate dN_m / dxi / dz using per-bin averaging
+         * Calculate dN_m / dxi / dz from pooled counts:
+         *
+         *   total mergers / (total halos * dz * dxi)
+         *
+         * summed over the mass bins that are fully resolved
+         * at this xi. Every descendant halo counts once.
          * ----------------------------------------------------
          */
         for (int x = 0; x < n_xi_bins; x++)
@@ -1075,8 +1082,8 @@ void compute_mean_merger_rate(const char *out_dir)
             double xi_center = sqrt(xi_bins[x] * xi_bins[x + 1]);
             double dxi = xi_bins[x + 1] - xi_bins[x];
 
-            double rate_sum = 0.0;
-            int valid_bins_count = 0;
+            int64_t mergers_sum = 0;
+            int64_t halos_sum = 0;
 
             for (int m = 0; m < n_mass_bins; m++)
             {
@@ -1086,25 +1093,27 @@ void compute_mean_merger_rate(const char *out_dir)
                 // Lower bound of descendant mass bin to guarantee full completeness across the bin
                 double M_min_bin = mass_bins[m];
 
-                // Verify that the minimum possible secondary in this bin meets the 1000-particle limit
-                if (xi_center * M_min_bin >= completeness_mass)
+                // Verify that the minimum possible secondary in this bin meets the 1000-particle limit.
+                // Use the lower edge of the xi bin so the whole bin is resolved.
+                if (xi_bins[x] * M_min_bin >= completeness_mass)
                 {
-                    double bin_rate = (double)N_mergers[m][x] / ((double)N_halos[m] * dz * dxi);
-                    rate_sum += bin_rate;
-                    valid_bins_count++;
+                    mergers_sum += N_mergers[m][x];
+                    halos_sum += N_halos[m];
                 }
             }
 
-            // Skip output if no mass bins are fully resolved at this xi
-            if (valid_bins_count == 0)
+            // Skip output if no mass bins are fully resolved at this xi,
+            // or if there are no mergers in this xi bin
+            if (halos_sum == 0 || mergers_sum == 0)
                 continue;
 
-            double mean_rate = rate_sum / (double)valid_bins_count;
+            double norm = (double)halos_sum * dz * dxi;
+            double pooled_rate = (double)mergers_sum / norm;
+            double poisson_err = sqrt((double)mergers_sum) / norm;
 
-            if (mean_rate > 0.0)
-            {
-                fprintf(fp, "%.8e %.8e\n", xi_center, mean_rate);
-            }
+            fprintf(fp, "%.8e %.8e %.8e %" PRId64 " %" PRId64 "\n",
+                    xi_center, pooled_rate, poisson_err,
+                    mergers_sum, halos_sum);
         }
 
         fclose(fp);
