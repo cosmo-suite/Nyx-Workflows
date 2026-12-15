@@ -1,5 +1,7 @@
 # Installing DisPerSE on NERSC Perlmutter
 
+[**DisPerSE** (Discrete Persistent Structures Extractor)](https://github.com/thierry-sousbie/DisPerSE) is a scientific toolkit designed to analyze the topological structure of multidimensional datasets using Discrete Morse Theory and Persistence Diagrams.
+
 Verified on 2026-12-14 with DisPerSE commit `cb8cb78` (mse version 0.9.25),
 `PrgEnv-gnu/8.7.0`, `gcc-native/14`, system `cmake`, and
 `conda/Miniforge3-26.9.4-1`.
