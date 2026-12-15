@@ -82,25 +82,63 @@ $DISPERSE_ROOT/DisPerSE/bin/mse | head -1                  # prints "mse version
 ldd $DISPERSE_ROOT/DisPerSE/bin/mse | grep "not found"     # prints nothing
 ```
 
-## 5. Test run (Serial example)
+## 🚀 Usage Examples
+
+Both examples are in `$DISPERSE_ROOT/examples`. Each directory has a
+`run_disperse.sh` that runs all of the steps below in one go:
 
 ```bash
-DISPERSE_BIN=$DISPERSE_ROOT/DisPerSE/bin
-cd $DISPERSE_ROOT/examples/Serial
-make -j8
-./out                                                   # writes random_density.ndfield
-$DISPERSE_BIN/mse random_density.ndfield -nsig 3 -periodicity 111 -nthreads 4 -upSkl
-$DISPERSE_BIN/skelconv random_density.ndfield_s3.up.NDskl -to vtk
+cd $DISPERSE_ROOT/examples/Serial        # or examples/PseudoParallel
+sh run_disperse.sh
 ```
 
-This produced `random_density.ndfield_s3.up.NDskl` (8 nodes, 26 arcs) and
-`random_density.ndfield_s3.up.NDskl.vtk`; `mse` took about 1 minute on 4
-threads on a login node.
+1. The `Serial` directory has an example that creates a density field and writes a `.ndfield` file that DisPerSE can read. Do
+```bash
+cd $DISPERSE_ROOT/examples/Serial
+make -j8
+./out
+```
+Expected result: `random_density.ndfield` (128³ doubles, about 16 MB) and
+`random_density.vtk` (the same field, for viewing in ParaView).
 
-Notes:
+The `PseudoParallel` directory builds and runs the same way, but writes the
+field block by block (2 x 2 x 2 = 8 blocks, the layout a future MPI writer
+would use). Expected result: `random_density_blocked.ndfield`.
 
-- The skeleton file name includes the threshold (`_s3` for `-nsig 3`).
-- The `run_disperse.sh` scripts call `./mse` and `./skelconv`, so either
-  symlink the binaries into the example directory, add `$DISPERSE_BIN` to
-  `PATH` and drop the `./`, or edit the scripts to use the full path.
-- Use larger `-nthreads` values only on a compute node (`salloc`/`sbatch`).
+2. Extracting Topological Features (`mse`)
+Run `mse` on a density field to extract persistence structures (such as cosmic skeletons):
+
+```bash
+../../DisPerSE/bin/mse random_density.ndfield -nsig 7 -periodicity 111 -nthreads 32 -upSkl
+```
+* **`-nsig 7`**: Filters out noise below a $7\sigma$ persistence threshold.
+* **`-periodicity 111`**: Enforces periodic boundary conditions across all 3 dimensions.
+* **`-nthreads 32`**: Parallelizes execution across 32 threads (use a compute node; on a login node use a small value such as 4).
+* **`-upSkl`**: Generates the ascending persistence skeleton (`.NDskl`).
+
+Expected result: `random_density.ndfield.MSC` (the Morse-Smale complex, about
+2 MB) and `random_density.ndfield_s7.up.NDskl` (the skeleton, about 97 kB). The
+skeleton file name includes the threshold (`_s7` for `-nsig 7`). The run ends
+with `*********** ALL DONE ************` and takes about 1 minute on 4 threads.
+
+3. Converting Output Skeletons (`skelconv`)
+Convert the resulting skeleton file into standard VTK format for visualization in **ParaView**:
+
+```bash
+../../DisPerSE/bin/skelconv random_density.ndfield_s7.up.NDskl -to vtk
+```
+
+Expected result: `random_density.ndfield_s7.up.NDskl.vtk` (about 86 kB).
+
+For `PseudoParallel`, the commands are the same with
+`random_density_blocked.ndfield` as input, and the outputs are
+`random_density_blocked.ndfield.MSC`,
+`random_density_blocked.ndfield_s7.up.NDskl` and
+`random_density_blocked.ndfield_s7.up.NDskl.vtk`. The blocked skeleton is
+byte-for-byte identical to the `Serial` one, which confirms the block writer
+produces the same field:
+
+```bash
+cmp Serial/random_density.ndfield_s7.up.NDskl \
+    PseudoParallel/random_density_blocked.ndfield_s7.up.NDskl     # prints nothing
+```
